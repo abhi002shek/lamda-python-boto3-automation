@@ -1,4 +1,4 @@
-aws_region="eu-west-1"
+aws_region="ap-south-1"
 project_name="ec2-scheduler"
 environment="dev"
-instance_ids=["i-0f3c3803eb195f39b","i-08520751c60e29e6e"]
+instance_ids=["i-02bbbc38107f59b72","i-0f5b811426bec2b16","i-04d852ff42579c7bc"]

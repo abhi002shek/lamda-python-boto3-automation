@@ -26,11 +26,11 @@ resource "aws_lambda_function" "scheduler"{
 }
 resource "aws_cloudwatch_event_rule" "stop"{
   name="${var.project_name}-stop"
-  schedule_expression="cron(10 17 17 7 ? 2026)"
+  schedule_expression="cron(12 16 21 7 ? 2026)"
 }
 resource "aws_cloudwatch_event_rule" "start"{
   name="${var.project_name}-start"
-  schedule_expression="cron(13 17 17 7 ? 2026)"
+  schedule_expression="cron(17 16 21 7 ? 2026)"
 }
 resource "aws_cloudwatch_event_target" "stop"{
   rule=aws_cloudwatch_event_rule.stop.name
