@@ -51,58 +51,61 @@ This project automates the process so that:
 6. The specified EC2 instances are started or stopped automatically.
 7. CloudWatch Logs capture every execution for monitoring and troubleshooting.
 
-## Prerequisites
+## SSO Configuration (Using AWS IAM Identity Center)
 
-- AWS account access via **IAM Identity Center (SSO)** or an IAM user with
-  sufficient permissions. Do **not** use the AWS root account for daily work.
-- Terraform >= 1.5.0 installed.
-- AWS CLI installed (optional but recommended).
-- An S3 bucket for Terraform remote state (update `backend.config`).
-- EC2 instance IDs to manage (update `dev.tfvars`).
+This project uses **AWS IAM Identity Center** (SSO) for secure, credential-free access
+instead of long-lived IAM access keys or the root account.
 
-## AWS SSO Login (Recommended for Company Environments)
+### 1. First-time Setup — Configure the AWS CLI with SSO
 
-Most companies do **not** hand out root account credentials. Instead, they use
-**AWS IAM Identity Center** (formerly AWS SSO). Follow these steps to log in:
+Run this command once to link your AWS CLI to your organization's SSO portal:
 
-1. **Open the AWS access portal URL** provided by your organization.
-   Example: `https://mycompany.awsapps.com/start`
-2. **Sign in** with your corporate identity provider credentials
-   (e.g., Okta, Azure AD, Google Workspace, or IAM Identity Center).
-3. **Choose the AWS account** you want to access (e.g., `dev`, `prod`).
-4. **Choose a permission set** (role) such as `PowerUserAccess` or a custom
-   CloudEngineering role. Click **Management console** for console access or
-   **Command line or programmatic access** for CLI/API access.
-5. **For CLI access**, click **Command line or programmatic access** and either:
-   - Copy the export commands for `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-     and `AWS_SESSION_TOKEN`, then paste them into your terminal, or
-   - Click **Mac/Linux** or **Windows** to download a CSV.
-6. **Configure AWS CLI with SSO** (one-time setup):
+```bash
+aws configure sso
+```
 
-   ```bash
-   aws configure sso
-   # SSO start URL: https://mycompany.awsapps.com/start
-   # SSO region: us-east-1 (or your Identity Center region)
-   # SSO registration scopes: sso:account:access
-   # Choose account and role when prompted
-   # Default region: eu-west-1 (or your target region)
-   # Default output: json
-   ```
+You will be prompted interactively:
 
-7. **Log in from the CLI**:
+| Prompt | What to enter |
+|---|---|
+| SSO session name | `lamda-automation` (or any name you choose) |
+| SSO start URL | `https://d-1234567890.awsapps.com/start` (from your admin) |
+| SSO region | `ap-south-1` (where your Identity Center is enabled) |
+| SSO registration scopes | `sso:account:access` |
+| Default client region | `ap-south-1` (your deployment region) |
+| Default output format | `json` |
+| Profile name | `lamda-automation` |
 
-   ```bash
-   aws sso login --profile my-dev-profile
-   ```
+This creates a profile in `~/.aws/config` that references your SSO session.
 
-8. **Run Terraform with the profile**:
+### 2. Log In to Get Temporary Credentials
 
-   ```bash
-   export AWS_PROFILE=my-dev-profile
-   terraform init -backend-config=backend.config
-   terraform plan -var-file=dev.tfvars
-   terraform apply -var-file=dev.tfvars -auto-approve
-   ```
+Each time your session expires (typically every 8-12 hours), re-authenticate:
+
+```bash
+aws sso login --profile lamda-automation
+```
+
+A browser window opens. Sign in with your corporate credentials (Google Workspace,
+Okta, Azure AD, or whatever your org uses). When the CLI says "Successfully logged
+in", you're authenticated.
+
+### 3. Export the Profile — Tell Terraform Which Session to Use
+
+```bash
+export AWS_PROFILE=lamda-automation
+```
+
+This sets the active profile for all subsequent AWS SDK and Terraform calls.
+
+### 4. Initialize Terraform with the Backend
+
+```bash
+terraform init -backend-config=backend.config
+```
+
+Terraform reads your SSO session credentials via `export AWS_PROFILE`. The backend
+config points to your S3 bucket for remote state storage.
 
 ## Configuration
 
@@ -129,22 +132,37 @@ environment="dev"
 instance_ids=["i-0f3c3803eb195f39b","i-08520751c60e29e6e","i-0123456789abcdef0"]
 ```
 
-### 3. Update the schedule (optional)
+### 3. Schedule Configuration
 
-The current EventBridge rules in `main.tf` are configured with placeholder cron
-expressions. Replace them with the correct IST schedule:
+The EventBridge rules in `main.tf` use the following recurring schedules:
 
-- **Stop**: Friday 8:00 PM IST = `cron(0 14 ? * FRI *)` (IST = UTC+5:30)
-- **Start**: Monday 8:00 AM IST = `cron(30 2 ? * MON *)`
+| Action | Day | Time (IST) | Time (UTC) | Cron Expression |
+|---|---|---|---|---|
+| Stop | Friday | 6:00 PM | 12:30 UTC | `cron(30 12 ? * FRI *)` |
+| Start | Monday | 8:00 AM | 02:30 UTC | `cron(30 2 ? * MON *)` |
 
-EventBridge cron uses UTC, so convert IST to UTC accordingly. Daylight Saving
-Time does not apply to IST.
+**IST to UTC conversion:**
+- Friday 6:00 PM IST = 18:00 - 05:30 = 12:30 UTC
+- Monday 8:00 AM IST = 08:00 - 05:30 = 02:30 UTC
 
-## Deployment Commands
+EventBridge cron runs on UTC. IST does not observe Daylight Saving.
+
+## Deployment Commands (Full Workflow)
 
 ```bash
+# 1. Log in with SSO
+aws sso login --profile lamda-automation
+
+# 2. Set the active profile
+export AWS_PROFILE=lamda-automation
+
+# 3. Initialize Terraform (downloads providers + connects to S3 backend)
 terraform init -backend-config=backend.config
+
+# 4. Preview the changes
 terraform plan -var-file=dev.tfvars
+
+# 5. Apply the infrastructure
 terraform apply -var-file=dev.tfvars -auto-approve
 ```
 
